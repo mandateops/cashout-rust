@@ -1,0 +1,60 @@
+# Local development against Stitch Express and Paystack test credentials. Export
+# STITCH_EXPRESS_CLIENT_ID (test-...), STITCH_EXPRESS_CLIENT_SECRET and PAYSTACK_SECRET_KEY
+# (sk_test_...) first; live credentials are refused by the worker. Values marked dev-only are
+# throwaway and bound to 127.0.0.1.
+x-image: &image
+  build: ..
+  read_only: true
+
+x-database: &database
+  DATABASE_URL: postgres://cashout:cashout-dev-only@db:5432/cashout
+
+# Both processes read the same live-key flags, so each refuses its seeded defects exactly when the
+# other would.
+x-live: &live
+  PAYSTACK_ALLOW_LIVE: ${PAYSTACK_ALLOW_LIVE:-false}
+  STITCH_EXPRESS_ALLOW_LIVE: ${STITCH_EXPRESS_ALLOW_LIVE:-false}
+
+# The bank account verified on your Stitch Express account. The API checks it at creation and the
+# worker again before sending; withdrawals are refused while it is unset.
+x-express-payout: &express-payout
+  STITCH_EXPRESS_PAYOUT_BANK_CODE: ${STITCH_EXPRESS_PAYOUT_BANK_CODE:-}
+  STITCH_EXPRESS_PAYOUT_ACCOUNT_NUMBER: ${STITCH_EXPRESS_PAYOUT_ACCOUNT_NUMBER:-}
+
+services:
+  db:
+    image: postgres:17.6-bookworm@sha256:f3bd19c606e442c3d7bdfa8002e03fe260a1023351e0ea4598032022b68dd6e3
+    environment: { POSTGRES_USER: cashout, POSTGRES_PASSWORD: cashout-dev-only, POSTGRES_DB: cashout }
+    healthcheck: { test: ["CMD", "pg_isready", "-U", "cashout"], interval: 1s, retries: 60 }
+
+  migrate:
+    <<: *image
+    command: ["/app/migrate"]
+    environment:
+      <<: *database
+      CASHOUT_BOOTSTRAP_TENANT: dev-tenant
+    depends_on: { db: { condition: service_healthy } }
+
+  api:
+    <<: *image
+    command: ["/app/api"]
+    environment:
+      <<: [*database, *live, *express-payout]
+      JWT_HS256_SECRET: dev-only-secret-change-me-0123456789
+      CASHOUT_MANUAL_DEPOSITS: "true"
+    ports: ["127.0.0.1:8080:8080"]
+    healthcheck: { test: ["CMD", "/app/api", "probe"], interval: 2s, retries: 30 }
+    depends_on: { migrate: { condition: service_completed_successfully } }
+
+  worker:
+    <<: *image
+    command: ["/app/worker"]
+    deploy: { replicas: 2 }
+    environment:
+      <<: [*database, *live, *express-payout]
+      PAYSTACK_BASE_URL: https://api.paystack.co
+      PAYSTACK_SECRET_KEY: ${PAYSTACK_SECRET_KEY:?set a Paystack test-mode key}
+      STITCH_EXPRESS_BASE_URL: https://express.stitch.money
+      STITCH_EXPRESS_CLIENT_ID: ${STITCH_EXPRESS_CLIENT_ID:?set a Stitch Express test client id}
+      STITCH_EXPRESS_CLIENT_SECRET: ${STITCH_EXPRESS_CLIENT_SECRET:?set a Stitch Express test client secret}
+    depends_on: { migrate: { condition: service_completed_successfully } }

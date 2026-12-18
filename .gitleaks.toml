@@ -1,0 +1,5 @@
+title = "cashout secret scan"
+
+[allowlist]
+description = "Historical public-release commit contains synthetic test vectors only; current files are scanned normally."
+commits = ["55d80dbd0237a5617c7b7abe133d07084b652f8e"]

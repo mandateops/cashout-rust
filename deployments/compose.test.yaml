@@ -1,0 +1,31 @@
+# The complete Rust test run in containers: format, Clippy with warnings denied, and every unit and
+# integration test against a real PostgreSQL. Nothing here holds a provider credential.
+services:
+  db:
+    image: postgres:17.6-bookworm@sha256:f3bd19c606e442c3d7bdfa8002e03fe260a1023351e0ea4598032022b68dd6e3
+    environment: { POSTGRES_USER: cashout, POSTGRES_PASSWORD: cashout-test-only }
+    healthcheck: { test: ["CMD", "pg_isready", "-U", "cashout"], interval: 1s, retries: 60 }
+
+  test:
+    image: rust:1.97.1-slim-bookworm@sha256:2775a09d208ff0d7c1f50490c45b62db929e87ba1dcbc3f2132ac71a704bcdd3
+    working_dir: /src
+    volumes:
+      - ..:/src:ro
+      - cargo-registry:/usr/local/cargo/registry
+      - cargo-target:/target
+    environment:
+      CARGO_TARGET_DIR: /target
+      TEST_DATABASE_URL: postgres://cashout:cashout-test-only@db:5432/postgres
+    command:
+      - sh
+      - -ec
+      - |
+        rustup component add rustfmt clippy >/dev/null
+        cargo fmt --all -- --check
+        cargo clippy --all-targets --locked -- -D warnings
+        cargo test --locked
+    depends_on: { db: { condition: service_healthy } }
+
+volumes:
+  cargo-registry:
+  cargo-target:

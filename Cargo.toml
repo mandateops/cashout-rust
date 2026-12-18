@@ -1,0 +1,40 @@
+[package]
+name = "cashout"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.94"
+publish = false
+license = "Apache-2.0"
+description = "Wallet cash-out reference backend: unkeyed withdrawals and keyed payouts with held unknown outcomes."
+
+[dependencies]
+async-trait = { version = "0.1.92" }
+axum = { version = "0.8.9" }
+chrono = { version = "0.4.46", default-features = false, features = ["clock", "std"] }
+hex = { version = "0.4.3" }
+hmac = { version = "0.13.0" }
+jsonwebtoken = { version = "12.0.0", default-features = false, features = ["aws_lc_rs"] }
+reqwest = { version = "0.13.5", default-features = false, features = ["json", "rustls"] }
+sea-orm = { version = "2.0.4", default-features = false, features = ["macros", "sqlx-postgres", "runtime-tokio-rustls", "with-uuid", "with-chrono", "with-json"] }
+sea-orm-migration = { version = "2.0.4", default-features = false, features = ["sqlx-postgres", "runtime-tokio-rustls"] }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = { version = "1.0.157" }
+sha2 = { version = "0.11.3" }
+subtle = { version = "2.6.1" }
+thiserror = { version = "2.0.21" }
+tokio = { version = "1.54.2", features = ["macros", "net", "rt-multi-thread", "signal", "time"] }
+tracing = { version = "0.1.45" }
+tracing-subscriber = { version = "0.3.24", default-features = false, features = ["fmt", "env-filter"] }
+uuid = { version = "1.29.3", features = ["v4", "serde"] }
+
+[dev-dependencies]
+futures = { version = "0.3.34" }
+sqlx = { version = "0.9.1", default-features = false, features = ["postgres", "runtime-tokio", "migrate"] }
+proptest = { version = "1.12.0" }
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+unwrap_used = "warn"

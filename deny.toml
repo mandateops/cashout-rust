@@ -1,0 +1,39 @@
+# cargo-deny: licences, advisories, bans and sources for the dependency graph.
+[graph]
+all-features = false
+
+[advisories]
+version = 2
+yanked = "deny"
+ignore = [
+    # Unmaintained, not vulnerable. Cashout depends on chrono directly (timestamps and deadline
+    # arithmetic) and through SeaORM's `with-chrono` column types; replacing it means replacing the
+    # ORM's time type too. Revisit when SeaORM moves off chrono.
+    { id = "RUSTSEC-2026-0543", reason = "unmaintained only; a direct dependency and required by sea-orm's chrono timestamps" },
+]
+
+[licenses]
+version = 2
+confidence-threshold = 0.93
+allow = [
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "CDLA-Permissive-2.0",
+    "ISC",
+    "MIT",
+    "MPL-2.0",
+    "OpenSSL",
+    "Unicode-3.0",
+    "Zlib",
+]
+
+[bans]
+multiple-versions = "allow"
+wildcards = "deny"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
