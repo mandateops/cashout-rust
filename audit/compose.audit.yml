@@ -1,0 +1,58 @@
+# Cashout as a MandateOps audit system under test. The audit host supplies the service tokens, each
+# provider's base URL and synthetic credential. Seeded defects are off unless the test sets them.
+# No ports are published and no networks are declared, as the runner requires.
+x-image: &image
+  build:
+    context: .  # the repository root: the audit config sets it as the Compose project directory
+
+x-database: &database
+  DATABASE_URL: postgres://cashout:synthetic-test-only@db:5432/cashout
+
+# The bank account verified on the Stitch Express test account: the only one a withdrawal pays.
+# The API checks it at creation and the worker again before sending. Matches OWN_ACCOUNT in
+# cashout.audit.test.ts.
+x-express-payout: &express-payout
+  STITCH_EXPRESS_PAYOUT_BANK_CODE: "250655"
+  STITCH_EXPRESS_PAYOUT_ACCOUNT_NUMBER: "0123456789"
+
+services:
+  db:
+    image: postgres:17.6-bookworm@sha256:f3bd19c606e442c3d7bdfa8002e03fe260a1023351e0ea4598032022b68dd6e3
+    environment: { POSTGRES_USER: cashout, POSTGRES_PASSWORD: synthetic-test-only, POSTGRES_DB: cashout }
+    healthcheck: { test: ["CMD", "pg_isready", "--host", "127.0.0.1", "-U", "cashout"], interval: 1s, timeout: 3s, retries: 60 }
+
+  migrate:
+    <<: *image
+    command: ["/app/migrate"]
+    environment:
+      <<: *database
+      CASHOUT_BOOTSTRAP_TENANT: audit-tenant
+    depends_on: { db: { condition: service_healthy } }
+
+  api:
+    <<: *image
+    command: ["/app/api"]
+    environment:
+      <<: [*database, *express-payout]
+      CASHOUT_SERVICE_TENANT: audit-tenant
+      CASHOUT_MANUAL_DEPOSITS: "true"
+      CASHOUT_DEFECT_SKIP_BALANCE_CHECK: ${CASHOUT_DEFECT_SKIP_BALANCE_CHECK:-false}
+    healthcheck: { test: ["CMD", "/app/api", "probe"], interval: 1s, timeout: 3s, retries: 60 }
+    depends_on: { migrate: { condition: service_completed_successfully } }
+
+  worker:
+    <<: *image
+    command: ["/app/worker"]
+    environment:
+      <<: [*database, *express-payout]
+      STITCH_EXPRESS_CLIENT_ID: test-cashout-audit
+      # Declared to the audit host in cashout.audit.test.ts: retryDelayMs, leaseMs, quiescenceMs.
+      LEASE_MS: "3000"
+      PROVIDER_TIMEOUT_MS: "2000"
+      RETRY_DELAY_MS: "500"
+      CHECK_DELAY_MS: "1000"
+      POLL_MS: "100"
+      CASHOUT_DEFECT_RETRY_UNKEYED: ${CASHOUT_DEFECT_RETRY_UNKEYED:-false}
+      CASHOUT_DEFECT_RELEASE_ON_UNKNOWN: ${CASHOUT_DEFECT_RELEASE_ON_UNKNOWN:-false}
+      CASHOUT_DEFECT_FRESH_KEY_PER_RETRY: ${CASHOUT_DEFECT_FRESH_KEY_PER_RETRY:-false}
+    depends_on: { migrate: { condition: service_completed_successfully } }
