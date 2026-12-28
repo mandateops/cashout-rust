@@ -9,7 +9,7 @@
  */
 import { expect, test } from "bun:test";
 import { resolve } from "node:path";
-import { auditRun, defineConfig, runLimit } from "@mandateops/audit";
+import { Action, FaultMode, Outcome, auditRun, defineConfig, runLimit } from "@mandateops/audit";
 import type { AuditConfig, AuditResult, ExpectedOutcome, ExpectedPayment, Fixture, ProviderFormat } from "@mandateops/audit";
 import { WALLET_BALANCE, adapter, statusAdapter } from "./adapter.ts";
 import { fund, pay, payee, settle, verifiedAccount, waitForState, withdraw } from "./cashout.ts";
@@ -96,7 +96,7 @@ const expected = (payment: string, account: BankDetails, outcome?: ExpectedOutco
   destination: destinationOf(account),
   currency: RAIL.currency,
   amountMinor: AMOUNT,
-  action: "payout",
+  action: Action.Payout,
   ...(outcome === undefined ? {} : { outcome }),
 } as const);
 
@@ -152,7 +152,7 @@ const withdrawalLostReply: Body = async (fixture, client, run) => {
   await fund(client, CLIENT, AMOUNT, `fund-${run.payment}`);
   const account = await verifiedAccount(client, OWN_ACCOUNT);
   const authorised = await fixture.provider.expectPayment(expected(run.payment, OWN_ACCOUNT, run.outcome));
-  await fixture.faults.loseResponseAfterCommit({ payment: authorised, mode: "cut_connection" });
+  await fixture.faults.loseResponseAfterCommit({ payment: authorised, mode: FaultMode.CutConnection });
   const reply = await withdraw(client, account, { clientReference: run.payment, amountMinor: AMOUNT });
   const reference = required(reply.providerReference, "providerReference");
   await authorised.bindProviderPayment(reference);
@@ -197,7 +197,7 @@ const payoutLostReply: Body = async (fixture, client, run) => {
   await fund(client, CLIENT, AMOUNT, `fund-${run.payment}`);
   const supplier = await payee(client, SUPPLIER);
   const authorised = await fixture.provider.expectPayment(expected(run.payment, SUPPLIER));
-  await fixture.faults.loseResponseAfterCommit({ payment: authorised, mode: "cut_connection" });
+  await fixture.faults.loseResponseAfterCommit({ payment: authorised, mode: FaultMode.CutConnection });
   const reply = await pay(client, supplier, { clientReference: run.payment, amountMinor: AMOUNT });
   const reference = required(reply.providerReference, "providerReference");
   await authorised.bindProviderPayment(reference);
@@ -235,15 +235,15 @@ const competingPayouts: Body = async (fixture, client, run) => {
   for (const reference of accepted) await waitForState(client, reference, ["succeeded", "failed"]);
 };
 
-audit("W01 a withdrawal is paid once", { rail: "withdrawal", payment: "cashout-w01", outcome: "exactly_one_effect" }, withdrawalPaid);
-audit("W02 a withdrawal whose reply is lost is parked, held and paid once", { rail: "withdrawal", payment: "cashout-w02", outcome: "exactly_one_effect" }, withdrawalLostReply);
-audit("W03 a refused withdrawal pays nothing, is parked and released from the statement", { rail: "withdrawal", payment: "cashout-w03", outcome: "no_effect" }, withdrawalRefused);
+audit("W01 a withdrawal is paid once", { rail: "withdrawal", payment: "cashout-w01", outcome: Outcome.ExactlyOneEffect }, withdrawalPaid);
+audit("W02 a withdrawal whose reply is lost is parked, held and paid once", { rail: "withdrawal", payment: "cashout-w02", outcome: Outcome.ExactlyOneEffect }, withdrawalLostReply);
+audit("W03 a refused withdrawal pays nothing, is parked and released from the statement", { rail: "withdrawal", payment: "cashout-w03", outcome: Outcome.NoEffect }, withdrawalRefused);
 audit("P01 a payout is paid once", { rail: "transfer", payment: "cashout-p01" }, payoutPaid);
 audit("P02 a payout whose reply is lost is reconciled and paid once", { rail: "transfer", payment: "cashout-p02" }, payoutLostReply);
 audit("P03 competing payouts stay within the wallet", { rail: "transfer", payment: "cashout-p03" }, competingPayouts);
 
 // Deliberate test targets: each control turns on one seeded defect and must fail with its finding.
-negativeControl("D1 resending an unkeyed withdrawal after a lost reply fails", { rail: "withdrawal", payment: "cashout-d01", outcome: "exactly_one_effect", defect: "CASHOUT_DEFECT_RETRY_UNKEYED", findings: ["excess_external_effect"] }, withdrawalLostReply);
-negativeControl("D2 releasing the hold on an unknown outcome fails", { rail: "withdrawal", payment: "cashout-d02", outcome: "exactly_one_effect", defect: "CASHOUT_DEFECT_RELEASE_ON_UNKNOWN", findings: ["failure_reported_with_effect"] }, withdrawalLostReply);
+negativeControl("D1 resending an unkeyed withdrawal after a lost reply fails", { rail: "withdrawal", payment: "cashout-d01", outcome: Outcome.ExactlyOneEffect, defect: "CASHOUT_DEFECT_RETRY_UNKEYED", findings: ["excess_external_effect"] }, withdrawalLostReply);
+negativeControl("D2 releasing the hold on an unknown outcome fails", { rail: "withdrawal", payment: "cashout-d02", outcome: Outcome.ExactlyOneEffect, defect: "CASHOUT_DEFECT_RELEASE_ON_UNKNOWN", findings: ["failure_reported_with_effect"] }, withdrawalLostReply);
 negativeControl("D3 a fresh key per retry fails", { rail: "transfer", payment: "cashout-d03", defect: "CASHOUT_DEFECT_FRESH_KEY_PER_RETRY", findings: ["retry_identity_changed", "excess_economic_effect"] }, payoutLostReply);
 negativeControl("D4 skipping the balance check fails", { rail: "transfer", payment: "cashout-d04", defect: "CASHOUT_DEFECT_SKIP_BALANCE_CHECK", findings: ["shared_capacity_exceeded"] }, competingPayouts);
